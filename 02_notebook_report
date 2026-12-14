@@ -1,0 +1,91 @@
+Complexity Distribution
+1 → 1449
+2 → 2813
+3 → 2167
+4 → 1079
+5 → 662
+
+Observations:
+
+All classes 1–5 are present.
+No class dominates excessively.
+Complexity 5 remains rare (which is expected).
+Distribution looks realistic.
+Crosstab Analysis
+Base Complexity = 1
+1 → 1449
+2 → 2427
+3 → 1316
+4 → 254
+
+This is actually good.
+
+It means:
+
+vehicle_breakdown
+pot_holes
+debris
+
+can become more operationally complex when:
+
+Peak hour
+Important corridor
+
+are involved.
+
+Base Complexity = 2
+2 → 386
+3 → 347
+4 → 227
+5 → 35
+
+Good spread.
+
+Base Complexity = 3
+3 → 504
+4 → 525
+5 → 509
+
+Almost evenly distributed.
+
+This means:
+
+construction
+tree_fall
+congestion
+others
+
+can move substantially depending on context.
+
+Base Complexity = 4
+4 → 73
+5 → 83
+
+Makes sense.
+
+Base Complexity = 5
+5 → 35
+
+Exactly what we want.
+
+VIP movement and protest should never become less than 5.
+
+One Important Observation
+
+The rounding fix clearly worked.
+
+Previously there were cases like:
+
+1.5 → 2
+2.5 → 2
+
+which absorbed the peak-hour effect.
+
+Now:
+
+1.5 → 2
+2.5 → 3
+
+and the crosstab confirms that events are actually moving upward.
+
+So I would keep this version.

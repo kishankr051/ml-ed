@@ -1,0 +1,594 @@
+![alt text](image.png)
+This is actually the most important result you've generated so far, and it reveals a problem.
+
+Predicted Probability Bucket	Actual Closure Rate
+0.0-0.2	2.3%
+0.2-0.4	5.6%
+0.4-0.6	12.5%
+0.6-0.8	36.6%
+0.8-1.0	48.2%
+What this means
+
+If the model predicts:
+
+90% probability
+
+actual closure occurs only:
+
+48%
+
+of the time.
+
+So the model is:
+
+Good at ranking
+Bad at calibration
+
+which is very common.
+
+Good News
+
+The ordering is correct:
+
+0.1 probability bucket → 2% closures
+
+0.3 probability bucket → 6% closures
+
+0.5 probability bucket → 12% closures
+
+0.7 probability bucket → 37% closures
+
+0.9 probability bucket → 48% closures
+
+As probability increases:
+
+actual closure rate increases
+
+which means:
+
+Model learned meaningful patterns.
+Bad News
+
+The probabilities themselves cannot be interpreted literally.
+
+Example:
+
+Model says 90%
+
+Reality ≈ 48%
+
+Therefore:
+
+closure_probability != true probability
+
+It is more like:
+
+closure risk score
+This affects Notebook 4
+
+Earlier we planned:
+
+P < 0.1      Low
+
+0.1-0.3      Medium
+
+0.3-0.6      High
+
+>0.6         Critical
+
+I would NOT use those now.
+
+Because:
+
+0.8 prediction
+does not mean
+80% closure chance
+Better Approach
+
+Convert model output into risk bands.
+
+For example:
+
+def closure_risk(prob):
+
+    if prob < 0.2:
+        return "Low"
+
+    elif prob < 0.4:
+        return "Medium"
+
+    elif prob < 0.6:
+        return "High"
+
+    else:
+        return "Critical"
+
+Now:
+
+Low
+=
+Very unlikely
+
+Medium
+=
+Some evidence
+
+High
+=
+Strong evidence
+
+Critical
+=
+Model strongly believes closure possible
+
+No claim about exact probability.
+
+Here's where I'd push back gently on the proposed fix. Renaming the bands to qualitative risk levels (Low/Medium/High/Critical) papers over the problem rather than fixing it — you're still using the same distorted raw scale, just refusing to put a percentage sign on it. The actual fix is cheap and you already have everything you need for it: post-hoc probability calibration using the validation split you carved out in the last revision. Fit a simple Platt scaling (1D logistic regression) mapping raw score → true probability, using X_val/y_val, then apply it to the test set:
+pythonfrom sklearn.linear_model import LogisticRegression
+
+val_scores = model.predict_proba(X_val)[:, 1]
+calibrator = LogisticRegression()
+calibrator.fit(val_scores.reshape(-1, 1), y_val)
+
+test_scores = model.predict_proba(X_test)[:, 1]
+calibrated_probs = calibrator.predict_proba(test_scores.reshape(-1, 1))[:, 1]
+This is a monotonic transform, so it changes nothing about your PR-AUC, precision, or recall (those are all rank-based or threshold-based on the same ordering) — it only fixes what the number actually means. With only 104 positives in the validation set I'd stick to Platt/sigmoid rather than isotonic regression, which needs more data to avoid overfitting the calibration curve itself. After this, rerun the exact bucket-vs-actual-rate table you just showed me on the calibrated test probabilities — if it now tracks the diagonal (0.1 bucket ≈ 10% actual, 0.7 bucket ≈ 70% actual), you've confirmed the fix worked, and you get to keep your original, intuitive band thresholds (<0.1 Low, 0.1-0.3 Medium, 0.3-0.6 High, >0.6 Critical) instead of inventing new ones — because the reason those thresholds stopped making sense wasn't a flaw in the threshold idea, it was the input being miscalibrated.
+If you're tight on time and want the cheaper fallback instead, your relabeling approach is defensible, but I'd derive the new band cutoffs directly from the table you already produced rather than picking new round numbers — e.g., since raw 0.4-0.6 actually corresponds to only ~12.5% real closure rate, that's arguably still "Medium," not "High," if you want the qualitative labels to mean anything when someone checks them against reality.
+
+
+
+# Closure Probability Model Development & Calibration Journey
+
+## Initial Goal
+
+The objective of Notebook 3 was to build a machine learning model capable of predicting:
+
+**requires_road_closure (True / False)**
+
+for a traffic event based on its characteristics such as:
+
+* Event Cause
+* Event Type
+* Priority
+* Corridor
+* Police Station
+* Location Information
+* Time Features
+
+This probability would later become one of the two major inputs to the Impact Assessment Engine.
+
+---
+
+# Step 1: Feature Engineering
+
+Based on EDA findings, the following features were prepared:
+
+### Event Features
+
+* event_type
+* event_cause_clean
+* priority
+
+### Spatial Features
+
+* corridor
+* police_station
+* zone
+* junction
+* latitude
+* longitude
+
+### Temporal Features
+
+* hour
+* day_of_week
+* is_peak_hour
+* is_weekend
+
+---
+
+# Step 2: Handling Data Quality Issues
+
+Several data quality issues were identified and corrected.
+
+### Event Cause Standardization
+
+Observed inconsistencies:
+
+* Debris
+* debris
+* Fog / Low Visibility
+
+These would create duplicate categories.
+
+Applied fixes:
+
+```text
+Debris → debris
+Fog / Low Visibility → fog
+```
+
+### Removal of Test Records
+
+The dataset contained:
+
+```text
+test_demo
+```
+
+events which were not real traffic incidents.
+
+These records were removed before modeling.
+
+Dataset size:
+
+```text
+Before: 8173
+After : 8170
+```
+
+### Missing Categorical Values
+
+CatBoost cannot process NaN values inside categorical columns.
+
+Missing values were replaced with:
+
+```text
+"Unknown"
+```
+
+for:
+
+* corridor
+* zone
+* junction
+* police_station
+
+Modification note: the same `"Unknown"` token is now used consistently for train, validation, test, and all-data prediction before exporting calibrated probabilities.
+
+---
+
+# Step 3: Train / Validation / Test Split
+
+Initially a simple train-test split was used.
+
+However, this created a methodological issue:
+
+### Problem
+
+The test set was being used both for:
+
+* Early stopping
+* Final evaluation
+
+This allows the model to indirectly "see" the test data during training.
+
+---
+
+## Improved Approach
+
+A time-based split was introduced.
+
+### Training Set
+
+```text
+Before 2024-02-01
+```
+
+### Validation Set
+
+```text
+2024-02-01 to 2024-03-01
+```
+
+### Test Set
+
+```text
+After 2024-03-01
+```
+
+This better reflects real-world deployment where future events are predicted using past data.
+
+---
+
+# Step 4: Class Imbalance Handling
+
+Road closures are relatively rare.
+
+Observed positive rate:
+
+```text
+Train ≈ 7.4%
+Validation ≈ 7.6%
+Test ≈ 10.0%
+```
+
+A model predicting "No Closure" for everything could still achieve high accuracy.
+
+Therefore:
+
+* Accuracy was not used as the primary metric.
+* Class weights were applied.
+* PR-AUC was chosen as the optimization metric.
+
+---
+
+# Step 5: Initial CatBoost Model
+
+Model:
+
+```text
+CatBoostClassifier
+```
+
+Optimization Metric:
+
+```text
+PR-AUC
+```
+
+Early Stopping:
+
+```text
+Validation Set
+```
+
+---
+
+# Step 6: Initial Results
+
+Performance on the unseen test set:
+
+```text
+Precision ≈ 0.34
+Recall    ≈ 0.60
+F1 Score  ≈ 0.44
+PR-AUC    ≈ 0.37
+```
+
+Interpretation:
+
+* The model successfully identifies many closure events.
+* The model is much better than random ranking.
+* Performance is reasonable considering the highly imbalanced dataset.
+
+---
+
+# Step 7: Feature Importance Analysis
+
+Top predictive features:
+
+1. event_cause_clean
+2. police_station
+3. zone
+4. corridor
+5. latitude
+6. junction
+7. hour
+
+Key finding:
+
+The type of event remains the strongest predictor of road closure.
+
+Location-related features also carry significant predictive power.
+
+---
+
+# Step 8: Discovery of Probability Calibration Problem
+
+Initially the raw CatBoost probabilities were used directly.
+
+Examples:
+
+```text
+0.90
+0.85
+0.80
+```
+
+appeared frequently for high-risk events.
+
+At first glance this looked reasonable.
+
+---
+
+## Verification Test
+
+To verify whether the probabilities were trustworthy, probabilities were grouped into buckets.
+
+Example:
+
+```text
+0.8 - 1.0 bucket
+```
+
+Then the actual closure rate inside each bucket was calculated.
+
+---
+
+## Problem Observed
+
+Although CatBoost predicted:
+
+```text
+80% - 100%
+```
+
+probability,
+
+the actual closure rate was only:
+
+```text
+≈ 48%
+```
+
+This indicated severe overconfidence.
+
+The model could rank events correctly but was exaggerating the actual probability values.
+
+---
+
+# Step 9: Probability Calibration
+
+To correct the issue, Platt Scaling was introduced.
+
+A Logistic Regression model was trained on:
+
+```text
+Validation Predictions
+```
+
+vs
+
+```text
+Actual Validation Outcomes
+```
+
+This created a mapping:
+
+```text
+Raw Score → Realistic Probability
+```
+
+---
+
+# Step 10: Calibration Validation
+
+Calibration quality was measured using:
+
+```text
+Brier Score
+```
+
+Brier Score measures how close predicted probabilities are to actual outcomes.
+
+Lower is better.
+
+---
+
+## Results
+
+Before Calibration:
+
+```text
+0.1338
+```
+
+After Calibration:
+
+```text
+0.0749
+```
+
+Improvement:
+
+```text
+≈ 44%
+```
+
+This confirmed that calibration significantly improved probability quality.
+
+---
+
+# Step 11: Post-Calibration Verification
+
+The bucket analysis was repeated.
+
+Results:
+
+```text
+0.0 - 0.2 bucket → Actual Closure Rate ≈ 5%
+0.2 - 0.4 bucket → Actual Closure Rate ≈ 38%
+0.4 - 0.6 bucket → Actual Closure Rate ≈ 51%
+```
+
+These values are much closer to reality and demonstrate successful calibration.
+
+---
+
+# Step 12: Final Decision
+
+The final architecture uses:
+
+### Raw CatBoost Probability
+
+Stored only for analysis.
+
+```text
+closure_probability_raw
+```
+
+### Calibrated Probability
+
+Used for all downstream decision-making.
+
+```text
+closure_probability
+```
+
+Reason:
+
+The calibrated probabilities better represent real-world closure likelihood and are supported by significantly improved Brier Score results.
+
+---
+
+# Final Conclusion
+
+The closure prediction pipeline evolved through multiple validation stages:
+
+1. Feature Engineering
+2. Data Cleaning
+3. Time-Based Splitting
+4. Class Imbalance Handling
+5. CatBoost Modeling
+6. Feature Importance Analysis
+7. Probability Calibration
+8. Calibration Validation
+
+A key insight from development was that a model can rank events correctly while still producing poorly calibrated probabilities.
+
+By introducing Platt Scaling and validating with Brier Score, the final system produces more realistic closure likelihood estimates.
+
+These calibrated closure probabilities are used as the primary ML component of the final Hybrid Impact Assessment Engine.
+
+---
+
+# Step 13: Output Contract Fix
+
+A correction was made to the Notebook 3 export logic.
+
+Previously, `closure_predictions.csv` could be interpreted as containing calibrated probabilities, but the exported `closure_probability` column was still based on the raw CatBoost test score.
+
+The export now explicitly contains:
+
+```text
+closure_probability_raw
+```
+
+for the original CatBoost score, and:
+
+```text
+closure_probability
+```
+
+for the Platt-calibrated probability.
+
+Notebook 4 should use only `closure_probability` for closure-risk bands, response levels, officer allocation, barricade strategy, and diversion recommendations.
+
+---
+
+# Step 14: Downstream Risk-Band Handoff
+
+After Notebook 3 was re-run with the corrected export contract, Notebook 4 recomputed the calibrated probability distribution and replaced the earlier exploratory risk bands.
+
+Final calibrated risk bands used downstream:
+
+```text
+Low      : closure_probability < 0.05
+Medium   : 0.05 <= closure_probability < 0.15
+High     : 0.15 <= closure_probability < 0.35
+Critical : closure_probability >= 0.35
+```
+
+The earlier raw-probability threshold discussion should be treated as exploratory analysis only. The final response engine uses the calibrated bands above.
+

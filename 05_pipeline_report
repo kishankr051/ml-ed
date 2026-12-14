@@ -1,0 +1,160 @@
+# Final Pipeline Packaging Report
+
+## Objective
+
+Package the validated notebook workflow into a single runnable script for inference and demonstration.
+
+The final script is:
+
+```text
+final_pipeline.py
+```
+
+It converts raw event records into final operational recommendations.
+
+---
+
+# Pipeline Flow
+
+Raw event CSV
+-> Feature engineering
+-> CatBoost raw closure score
+-> Platt-calibrated closure probability
+-> Calibrated closure-risk band
+-> Operational complexity
+-> Response matrix
+-> Officer, barricade, and diversion recommendations
+
+---
+
+# Inputs
+
+Default input:
+
+```text
+../data/raw/events.csv
+```
+
+Required trained artifacts:
+
+```text
+../models/closure_predictor.cbm
+../models/calibrator.pkl
+```
+
+---
+
+# Output
+
+Default output:
+
+```text
+../outputs/final_pipeline_output.csv
+```
+
+Generated columns:
+
+```text
+event_type
+event_cause_clean
+priority
+corridor
+police_station
+closure_probability_raw
+closure_probability
+closure_risk
+complexity
+corridor_level
+response_level
+officer_count
+barricade_strategy
+diversion_recommendation
+```
+
+Modification note:
+
+`closure_probability_raw` is kept only for diagnostics. The response engine uses the calibrated `closure_probability`.
+
+---
+
+# Final Risk Bands Used
+
+```text
+Low      : closure_probability < 0.05
+Medium   : 0.05 <= closure_probability < 0.15
+High     : 0.15 <= closure_probability < 0.35
+Critical : closure_probability >= 0.35
+```
+
+These bands were derived after fixing the Notebook 3 probability export contract and rerunning Notebook 4.
+
+---
+
+# Verification Run
+
+Command:
+
+```text
+python final_pipeline.py
+```
+
+Rows processed:
+
+```text
+8170
+```
+
+Closure risk distribution:
+
+```text
+Low         3820
+Medium      3262
+High         761
+Critical     327
+```
+
+Response level distribution:
+
+```text
+L1    2363
+L2    4254
+L3     908
+L4     645
+```
+
+Officer allocation check:
+
+```text
+L1: min 2,  max 4
+L2: min 5,  max 15
+L3: min 15, max 40
+L4: min 40, max 80
+```
+
+No missing values were found in the final output columns.
+
+---
+
+# How To Run With Custom Paths
+
+```text
+python final_pipeline.py --input path/to/events.csv --output path/to/output.csv
+```
+
+Optional model artifact paths:
+
+```text
+python final_pipeline.py --model ../models/closure_predictor.cbm --calibrator ../models/calibrator.pkl
+```
+
+---
+
+# Final Positioning
+
+The packaged pipeline should be described as:
+
+```text
+Road-closure likelihood prediction + operational-complexity response recommendation
+```
+
+It should not be described as a direct manpower prediction model, because manpower, barricade, diversion, traffic volume, delay, and queue-length labels are not present in the dataset.

@@ -1,0 +1,1096 @@
+# Event-Driven Congestion Management System
+
+## Final Project Plan (Frozen Architecture)
+
+---
+
+# 1. Problem Statement
+
+Develop an AI-driven system that can forecast the operational impact of planned and unplanned events and recommend:
+
+* Manpower Deployment
+* Barricading Strategy
+* Diversion Planning
+
+using historical event data.
+
+---
+
+# 2. Key Challenge Identified During EDA
+
+The dataset does NOT contain:
+
+* Officers deployed
+* Barricades deployed
+* Diversion routes
+* Traffic volume
+* Congestion scores
+* Queue lengths
+* Average delays
+
+Therefore:
+
+Direct prediction of the final outputs required by the problem statement is not possible.
+
+A decision-support framework must be built using available information.
+
+---
+
+# 3. Important EDA Findings
+
+## Dataset Size
+
+* Total Records: ~8,173
+* Total Features: 46
+
+---
+
+## Event Type Distribution
+
+* Unplanned Events ≈ 94%
+* Planned Events ≈ 6%
+
+Conclusion:
+
+* Separate models for planned and unplanned events are not practical.
+* Event type will be used as an input feature.
+
+---
+
+## Road Closure Distribution
+
+* Closure Required ≈ 676
+* Closure Not Required ≈ 7497
+
+Positive Class Rate:
+
+* ~8.3%
+
+Conclusion:
+
+* Highly imbalanced classification problem.
+* Accuracy is not a useful metric.
+
+---
+
+## Event Causes
+
+Major categories:
+
+* Vehicle Breakdown
+* Construction
+* Water Logging
+* Accident
+* Tree Fall
+* Public Event
+* Protest
+* VIP Movement
+
+Observation:
+
+* Vehicle breakdown dominates the dataset.
+* VIP Movement and Protest have extremely small sample sizes.
+
+---
+
+## Location Features Analysis
+
+### Zone
+
+* ~58% missing
+
+### Junction
+
+* ~69% missing
+
+### Police Station
+
+* 0% missing
+* 54 unique values
+
+Conclusion:
+
+* Police Station is a stronger spatial feature than Zone.
+* Zone and Junction will be treated as optional features.
+
+---
+
+## Temporal Coverage
+
+Data spans approximately:
+
+* Nov 2023
+* Dec 2023
+* Jan 2024
+* Feb 2024
+* Mar 2024
+* Apr 2024
+
+Conclusion:
+
+* Month feature does not capture full seasonality.
+* Month will be removed.
+
+---
+
+# 4. Initial Solution Attempt
+
+## Engineered Impact Score
+
+Initial idea:
+
+Impact Score
+
+=
+
+Event Risk
+
+*
+
+Zone Risk
+
+*
+
+Priority Risk
+
+*
+
+Frequency Risk
+
+*
+
+Event Type Risk
+
+Goal:
+
+Create an intermediate target for impact estimation.
+
+---
+
+# 5. Problems With Engineered Impact Score
+
+## Problem 1
+
+Weights were manually chosen.
+
+No evidence that:
+
+* Event Risk = 35%
+* Zone Risk = 20%
+* Priority Risk = 10%
+
+---
+
+## Problem 2
+
+Risk classes were created using quantiles.
+
+This produced balanced classes but not necessarily realistic traffic impact categories.
+
+---
+
+## Problem 3
+
+The model would ultimately learn labels created by our own assumptions.
+
+---
+
+## Decision
+
+Engineered Impact Score rejected as the primary ML target.
+
+---
+
+# 6. Revised ML Strategy
+
+## Real Target Available
+
+Dataset contains:
+
+requires_road_closure
+
+This is a real operational label.
+
+---
+
+## New ML Objective
+
+Predict:
+
+P(Road Closure | Event Features)
+
+---
+
+## Why Road Closure?
+
+Road closure:
+
+* Exists in the dataset
+* Is operationally meaningful
+* Is directly linked to disruption
+
+---
+
+# 7. Limitation of Closure Probability Alone
+
+Road closure probability alone cannot determine resource requirements.
+
+### Example: Construction
+
+May require:
+
+* Barricades
+* Diversions
+
+But not necessarily:
+
+* Large manpower deployment
+
+---
+
+### Example: VIP Movement
+
+May require:
+
+* Barricades
+* Diversions
+* Security personnel
+* Heavy deployment
+
+---
+
+### Conclusion
+
+Closure Probability alone is insufficient.
+
+A second operational dimension is required.
+
+---
+
+# 8. Operational Complexity Layer
+
+Operational Complexity estimates:
+
+"How difficult is the event to manage?"
+
+This is different from:
+
+"How likely is road closure?"
+
+---
+
+# 9. Event Cause Normalization
+
+Before assigning complexity:
+
+Convert all event labels into standardized forms.
+
+### Cleaning
+
+* Lowercase
+* Strip whitespace
+
+### Alias Mapping
+
+Examples:
+
+* "Fog / Low Visibility" → "fog"
+* "Debris" → "debris"
+
+### Remove Test Data
+
+Drop:
+
+* test_demo
+
+Reason:
+
+* Likely system testing artifacts
+* Not real incidents
+
+---
+
+# 10. Base Event Complexity
+
+| Event Cause       | Complexity |
+| ----------------- | ---------- |
+| vehicle_breakdown | 1          |
+| pot_holes         | 1          |
+| debris            | 1          |
+| accident          | 2          |
+| fog               | 2          |
+| road_conditions   | 2          |
+| water_logging     | 2          |
+| congestion        | 3          |
+| tree_fall         | 3          |
+| construction      | 3          |
+| others            | 3          |
+| procession        | 4          |
+| public_event      | 4          |
+| protest           | 5          |
+| vip_movement      | 5          |
+
+Complexity Scale:
+
+* 1 = Very Low
+* 2 = Low
+* 3 = Moderate
+* 4 = High
+* 5 = Very High
+
+---
+
+# 11. Corridor Importance Assessment
+
+Not all roads have equal operational significance.
+
+## Level 0
+
+Non-corridor
+
+Score:
+
+0
+
+---
+
+## Level 1
+
+Secondary Urban Corridors
+
+* Magadi Road
+* Bannerghata Road
+* Varthur Road
+* West of Chord Road
+* Hennur Main Road
+
+Score:
+
+0.5
+
+---
+
+## Level 2
+
+Major City Corridors
+
+* Mysore Road
+* Tumkur Road
+* Hosur Road
+* Old Madras Road
+* Bellary Road 1
+* Bellary Road 2
+* IRR(Thanisandra road)
+
+Score:
+
+1.0
+
+---
+
+## Level 3
+
+Critical Mobility Corridors
+
+* ORR North 1
+* ORR North 2
+* ORR East 1
+* ORR East 2
+* ORR West 1
+* Airport New South Road
+* Old Airport Road
+* CBD 1
+* CBD 2
+
+Score:
+
+1.5
+
+---
+
+## Missing Corridor Handling
+
+For missing corridor values:
+
+Missing → Non-corridor
+
+Score = 0
+
+Reason:
+
+Safer than assuming a major corridor.
+
+---
+
+# 12. Final Operational Complexity Formula
+
+Operational Complexity Score
+
+=
+
+Event Complexity
+
+*
+
+Peak Hour Modifier
+
+*
+
+Corridor Importance
+
+---
+
+## Peak Hour Modifier
+
+Peak Hours:
+
+* 08:00–10:00
+* 17:00–20:00
+
+Modifier:
+
++1
+
+Otherwise:
+
+0
+
+---
+
+## Final Constraint
+
+Complexity Score is clipped:
+
+1 ≤ Complexity ≤ 5
+
+---
+
+# 13. Rare Event Strategy
+
+Important observation:
+
+* VIP Movement ≈ 20 records
+* Protest ≈ 15 records
+
+These categories have very limited historical samples.
+
+### Therefore
+
+Recommendations for:
+
+* VIP Movement
+* Protest
+
+will rely more heavily on:
+
+Operational Complexity
+
+than on ML probability estimates.
+
+This should be explicitly stated during the presentation.
+
+---
+
+# 14. Final Feature Set
+
+## Primary Features
+
+* event_type
+* event_cause_clean
+* priority
+* corridor
+* police_station
+* latitude
+* longitude
+* hour
+* day_of_week
+* is_peak_hour
+* is_weekend
+
+---
+
+## Optional Features
+
+* zone
+* junction
+
+CatBoost can determine whether they add value.
+
+---
+
+## Removed Features
+
+* month
+
+Reason:
+
+Only 5 months of data available.
+
+---
+
+# 15. Primary Machine Learning Model
+
+## Target
+
+requires_road_closure
+
+---
+
+## Model
+
+CatBoostClassifier
+
+Reasons:
+
+* Strong tabular performance
+* Native categorical handling
+* Handles missing values
+* Fast training
+
+---
+
+## Output
+
+Closure Probability
+
+Example:
+
+VIP Movement → 0.82
+
+Construction → 0.28
+
+Vehicle Breakdown → 0.04
+
+---
+
+# 16. Handling Class Imbalance
+
+Positive class:
+
+~8.3%
+
+Negative class:
+
+~91.7%
+
+---
+
+## Model Configuration
+
+Use:
+
+class_weights ≈ [1, 11]
+
+---
+
+## Evaluation Metrics
+
+DO NOT use accuracy.
+
+Track:
+
+* Precision
+* Recall
+* F1 Score
+* PR-AUC
+* Confusion Matrix
+
+---
+
+# 17. Validation Strategy
+
+Avoid random train-test splits.
+
+---
+
+## Time-Based Split
+
+Train:
+
+* Nov 2023
+* Dec 2023
+* Jan 2024
+* Feb 2024
+
+Test:
+
+* Mar 2024
+* Apr 2024
+
+---
+
+## Reason
+
+Real deployment scenario:
+
+Past Events
+
+↓
+
+Predict Future Events
+
+Time-based validation better reflects reality.
+
+---
+
+# 18. Impact Assessment Engine
+
+The final solution uses a Hybrid ML + Domain Knowledge Framework.
+
+Not fully data-driven.
+
+Not fully rule-based.
+
+---
+
+## Dimension 1
+
+Closure Probability
+
+Generated by ML.
+
+---
+
+## Dimension 2
+
+Operational Complexity
+
+Generated using event characteristics.
+
+---
+
+# 19. Closure Probability Bands
+
+| Probability | Band     |
+| ----------- | -------- |
+| 0.00 – 0.10 | Low      |
+| 0.10 – 0.30 | Medium   |
+| 0.30 – 0.60 | High     |
+| > 0.60      | Critical |
+
+Note:
+
+These thresholds are operational rules, not learned parameters.
+
+---
+
+# 20. Final Impact Matrix
+
+| Closure Band | C1 | C2 | C3 | C4 | C5 |
+| ------------ | -- | -- | -- | -- | -- |
+| Low          | L1 | L1 | L2 | L2 | L2 |
+| Medium       | L1 | L2 | L2 | L3 | L3 |
+| High         | L2 | L2 | L3 | L3 | L4 |
+| Critical     | L2 | L3 | L3 | L4 | L4 |
+
+Where:
+
+* C1 = Complexity 1
+* C5 = Complexity 5
+
+Output:
+
+Response Level
+
+---
+
+# 21. Response Levels
+
+## Level 1
+
+* 2–5 Officers
+* Warning Signs
+* No Diversion
+
+---
+
+## Level 2
+
+* 5–15 Officers
+* Temporary Barricades
+* Local Diversion
+
+---
+
+## Level 3
+
+* 15–40 Officers
+* Multiple Barricades
+* Diversion Planning
+
+---
+
+## Level 4
+
+* 40+ Officers
+* Heavy Barricading
+* Full Diversion Activation
+* Command Center Monitoring
+
+---
+
+# 22. Planned vs Unplanned Events
+
+Same pipeline.
+
+No separate model.
+
+---
+
+## Planned Events
+
+Examples:
+
+* Construction
+* VIP Movement
+* Public Event
+* Procession
+
+Recommendations generated before event execution.
+
+---
+
+## Unplanned Events
+
+Examples:
+
+* Accident
+* Breakdown
+* Tree Fall
+* Water Logging
+* Protest
+
+Recommendations generated immediately after detection.
+
+---
+
+# 23. Final System Architecture
+
+Historical Event Data
+
+↓
+
+Feature Engineering
+
+↓
+
+Road Closure Prediction Model
+
+↓
+
+Closure Probability
+
+↓
+
+Operational Complexity Assessment
+
+↓
+
+Impact Assessment Engine
+
+↓
+
+Response Level (L1–L4)
+
+↓
+
+Officer Recommendation
+
+Barricade Recommendation
+
+Diversion Recommendation
+
+---
+
+# 24. Final Positioning
+
+This solution is best described as:
+
+Hybrid ML + Domain Knowledge Decision Support System
+
+rather than:
+
+Fully Data-Driven System
+
+because:
+
+* Closure Probability comes from machine learning.
+* Operational Complexity comes from domain rules.
+* Final recommendations come from an interpretable decision engine.
+
+This makes the system practical, explainable, and aligned with the available data.
+
+
+
+
+
+------Final forumla-------
+
+Operational Complexity
+Event Complexity
++
+Peak Hour Modifier
++
+Corridor Importance
+
+
+
+
+The One Minor Execution Guardrail (Clipping Logic)
+Since you are using addition, your values will range from 1 (Breakdown, Non-Corridor, Off-Peak) up to 7.5 (VIP, ORR, Peak).
+
+When you clip this to [1, 5], ensure you round properly:
+
+If the raw score is 3.0 to 3.9 → Keep it as Complexity 3.
+
+If it hits 4.0 or 4.5 → It becomes Complexity 4.
+
+If it hits >= 5, clip to 5.
+
+Why this matters: 
+A raw score of 3.5 (like the breakdown above) should map to the C3 or C4 column in your matrix, 
+which triggers L2/L3 responses. If you accidentally floor it down to 3.0, it sits at C3 (L2). If you ceiling it to 4.0, 
+it sits at C4 (L3). Since the Impact Matrix is discrete, explicitly define this rounding rule in your code 
+(e.g., round(raw_complexity) or math.ceil based on your operational preference).
+
+
+
+
+----additional things to note-------
+
+Good — this confirms the corrected corridor table maps cleanly: every non-null corridor value resolves to a level, 
+and the only gap is the 20 true-NaN rows, which `.fillna(0)` correctly defaults to Level 0 
+(the safe assumption when corridor is unknown).
+
+Here's the full implementation, building on the corridor table you already fixed:
+
+```python
+# --- Step 1: Corridor importance lookup (already corrected: typo fixed, IRR/CBD added) ---
+corridor_importance = {
+    "Non-corridor": 0,
+    "Magadi Road": 0.5, "Bannerghata Road": 0.5, "Varthur Road": 0.5,
+    "West of Chord Road": 0.5, "Hennur Main Road": 0.5,
+    "Mysore Road": 1.0, "Tumkur Road": 1.0, "Hosur Road": 1.0,
+    "Old Madras Road": 1.0, "Bellary Road 1": 1.0, "Bellary Road 2": 1.0,
+    "IRR(Thanisandra road)": 1.0,
+    "ORR North 1": 1.5, "ORR North 2": 1.5, "ORR East 1": 1.5, "ORR East 2": 1.5,
+    "ORR West 1": 1.5, "Airport New South Road": 1.5, "Old Airport Road": 1.5,
+    "CBD 1": 1.5, "CBD 2": 1.5,
+}
+
+df["corridor_importance"] = df["corridor"].map(corridor_importance).fillna(0)  # NaN -> Non-corridor
+
+# --- Step 2: Convert importance score to a discrete Level 0-3, used only for diversion text ---
+importance_to_level = {0: 0, 0.5: 1, 1.0: 2, 1.5: 3}
+df["corridor_level"] = df["corridor_importance"].map(importance_to_level)
+
+# --- Step 3: Diversion text, gated by Response Level so L1 events correctly say "no diversion" ---
+def get_diversion_recommendation(corridor_level, response_level):
+    if response_level == "L1":
+        return "No diversion required"
+    if corridor_level == 3:
+        return "Divert via parallel arterial / Level 2 corridor"
+    if corridor_level == 2:
+        return "Divert via internal city roads / Level 1 corridors"
+    return "Local street diversion (use live traffic overlay for turn-by-turn)"
+
+df["diversion_recommendation"] = df.apply(
+    lambda row: get_diversion_recommendation(row["corridor_level"], row["response_level"]),
+    axis=1
+)
+```
+
+One integration detail worth flagging: your own Response Level definitions already say L1 = "No diversion." 
+If you apply the corridor-level diversion text unconditionally, an L1 vehicle breakdown sitting on Level 2 corridor would get told to 
+"divert via internal city roads" — contradicting your own L1 spec. That's why the function takes `response_level` as a second argument
+and short-circuits to "No diversion required" for L1, regardless of corridor. This means you need `response_level`
+already computed (from your Impact Matrix step in Notebook 4) before you can attach the diversion text — so this should 
+run after the matrix lookup, not before it.
+
+This keeps the language generic ("parallel arterial," "internal city roads") rather than naming specific road pairs, 
+which avoids the geographic-accuracy risk I flagged earlier — 
+you're describing road hierarchy, not asserting a specific verified route.
+
+-----------------------------------
+Don't say:
+
+"Our model predicts manpower requirements."
+
+Say:
+
+"Our system predicts road-closure likelihood and combines it with operational complexity to recommend response levels, 
+which are translated into manpower, barricading, and diversion strategies."
+
+---------------------
+
+
+--------points from the book FHWA's official 2003 handbook, "Managing Travel for Planned Special Events"-------------
+
+1. FHWA Supports Multi-Factor Impact Assessment ✅
+
+The handbook does not use a single impact score.
+
+Instead, it evaluates impact using multiple dimensions:
+
+Travel Demand
+Road/Site Capacity
+Event Operations
+Resources Available
+External Conditions
+
+Connection to our project:
+
+Closure Probability
+≈ Road/Site Capacity Impact
+
+Operational Complexity
+≈ Event Operations Impact
+
+This validates our decision to use:
+
+Closure Probability
++
+Operational Complexity
+
+instead of one weighted score.
+
+2. Protests Should Be Treated Separately ✅
+
+FHWA classifies:
+
+Demonstrations
+Protests
+
+as special high-risk events because:
+
+Unpredictable
+Little advance notice
+Dynamic location changes
+Sudden road closures
+
+FHWA recommends:
+
+Contingency Planning
+
+rather than pure forecasting.
+
+Connection to our project:
+
+For:
+
+protest
+vip_movement
+
+we should rely more on:
+
+Operational Complexity
+
+than on ML probabilities because sample sizes are very small.
+
+3. VIP Movements Need Maximum Complexity ✅
+
+FHWA discusses:
+
+VIP motorcades
+Rolling roadblocks
+Traffic control posts
+Dedicated officers
+
+This supports our decision:
+
+vip_movement
+→ Complexity = 5
+4. Officer Deployment Depends on Control Points ✅
+
+FHWA suggests officers are often stationed at:
+
+Intersections
+Control Points
+Closed Route Segments
+
+More affected intersections:
+
+More Officers Required
+Problem Found
+
+Initial idea:
+
+Officers =
+Response Level
++
+Intersection Count
+
+caused unrealistic outputs.
+
+Example:
+
+L1 Event
+on ORR
+→ 25 Officers
+
+which violates:
+
+L1 = 2–5 Officers
+Better Solution
+
+Use:
+
+Response Level
+
+to decide the officer range.
+
+Then use:
+
+Corridor Importance
+
+only to adjust within that range.
+
+Final Officer Bands
+Response Level	Officer Range
+L1	2–5
+L2	5–15
+L3	15–40
+L4	40–80
+Final Officer Estimation Logic
+Corridor Level 0
+
+Use lower end of band.
+
+Example:
+
+L3
+→ 15 Officers
+Corridor Level 3
+
+Use upper end of band.
+
+Example:
+
+L3
+→ 40 Officers
+Corridor Level 1–2
+
+Interpolate between the limits.
+
+Example:
+
+L3
+Corridor Level 1
+→ ~23 Officers
+
+L3
+Corridor Level 2
+→ ~32 Officers
+Why This Is Better
+
+✅ Always stays inside the allowed response-level range.
+
+✅ Uses corridor importance realistically.
+
+✅ Inspired by FHWA's "officers at intersections/control points" principle.
+
+✅ Doesn't pretend to know exact staffing numbers.
+
+✅ Easy to explain to judges.
+
+----------------------------------------------------------------------------------

@@ -1,0 +1,608 @@
+# Notebook 4: Impact Assessment & Operational Response Engine
+
+## Objective
+
+The goal of Notebook 4 is to transform raw closure probability predictions from the CatBoost model into actionable traffic-management recommendations.
+
+Instead of predicting only whether a road closure is required, the system estimates:
+
+1. Closure Probability (ML Model)
+2. Operational Complexity (Domain Knowledge Layer)
+3. Response Level (Decision Matrix)
+4. Officer Deployment
+5. Barricading Strategy
+6. Diversion Recommendation
+
+This creates a hybrid AI + rule-based decision-support system suitable for real-world traffic operations.
+
+---
+
+# Step 1: Input Features from Previous Notebooks
+
+Inputs available from Notebook 3:
+
+* Calibrated Closure Probability
+* Event Cause
+* Event Type
+* Corridor Information
+* Priority
+* Temporal Features
+* Location Features
+
+Additional engineered features:
+
+* Complexity Score (1-5)
+* Corridor Level (0-3)
+
+---
+
+# Step 2: Closure Probability Calibration
+
+## Problem Observed
+
+Initially, raw CatBoost probabilities were used directly.
+
+Example:
+
+| Raw Probability Bucket | Actual Closure Rate |
+| ---------------------- | ------------------- |
+| 0.8 - 1.0              | ~48%                |
+| 0.6 - 0.8              | ~36%                |
+| 0.4 - 0.6              | ~12%                |
+
+This indicated poor probability calibration.
+
+The model ranked events correctly but probability values did not correspond to actual closure frequencies.
+
+Example:
+
+A predicted probability of 0.90 did NOT mean a 90% closure likelihood.
+
+---
+
+## Solution
+
+Platt Scaling (Logistic Calibration) was applied using the validation dataset.
+
+Procedure:
+
+1. Train CatBoost on Train Set
+2. Generate probabilities on Validation Set
+3. Fit Logistic Regression calibrator
+4. Transform raw probabilities into calibrated probabilities
+
+---
+
+## Validation
+
+### Bucket Analysis
+
+After calibration:
+
+| Probability Bucket | Actual Closure Rate |
+| ------------------ | ------------------- |
+| 0.0 - 0.2          | ~5%                 |
+| 0.2 - 0.4          | ~38%                |
+| 0.4 - 0.6          | ~51%                |
+
+The calibrated probabilities became much closer to actual observed frequencies.
+
+### Brier Score
+
+Metric used:
+
+Brier Score = Mean Squared Error of Probabilities
+
+Lower is better.
+
+Results:
+
+Raw Model Brier Score:
+0.134
+
+Calibrated Model Brier Score:
+0.075
+
+Improvement:
+~44%
+
+Conclusion:
+
+Calibration significantly improved probability reliability.
+
+---
+
+# Step 3: Operational Complexity Engine
+
+## Motivation
+
+Road closure probability alone is insufficient.
+
+Example:
+
+A VIP movement may require large police deployment even if closure probability is moderate.
+
+Similarly:
+
+* Processions
+* Public Events
+* Protests
+
+require significant operational effort.
+
+Therefore a second dimension was introduced:
+
+Operational Complexity.
+
+---
+
+## Complexity Formula
+
+Complexity Score =
+Base Complexity
+
++
+Peak Hour Modifier
++
+Corridor Importance
+
+Components:
+
+### Base Complexity
+
+Derived from event type.
+
+Examples:
+
+Vehicle Breakdown → Low
+
+Congestion → Moderate
+
+Procession → High
+
+VIP Movement → Very High
+
+---
+
+### Peak Hour Modifier
+
+Peak Hours:
+
+Morning:
+8 AM - 10 AM
+
+Evening:
+5 PM - 8 PM
+
+Modifier:
+
+Peak Hour → +1
+
+Non-Peak → +0
+
+---
+
+### Corridor Importance
+
+Corridor levels:
+
+Level 0:
+Non-corridor
+
+Level 1:
+Minor urban corridors
+
+Level 2:
+Major arterial roads
+
+Level 3:
+ORR, CBD, Airport corridors
+
+---
+
+### Final Complexity
+
+Rounded using round-half-up method.
+
+Range constrained:
+
+1 ≤ Complexity ≤ 5
+
+---
+
+# Step 4: Closure Risk Categorization
+
+Calibrated probability converted into risk bands.
+
+| Risk Level | Calibrated Probability | Approx. Actual Closure Rate |
+| ---------- | ---------------------- | --------------------------- |
+| Low        | < 0.05                 | ~2.6%                       |
+| Medium     | 0.05 - 0.15            | ~7.0%                       |
+| High       | 0.15 - 0.35            | ~31.2%                      |
+| Critical   | > 0.35                 | ~43.9%                      |
+
+Distribution after corrected calibrated-probability rerun:
+
+Low:
+1022
+
+Medium:
+1132
+
+High:
+292
+
+Critical:
+139
+
+---
+
+# Step 5: Response Matrix Design
+
+Core design principle:
+
+Response Level depends on BOTH:
+
+1. Closure Risk
+2. Operational Complexity
+
+A single weighted score was intentionally avoided.
+
+Reason:
+
+* Difficult to justify weights
+* Double counting
+* Reduced interpretability
+
+Instead:
+
+A transparent decision matrix was used.
+
+Response Levels:
+
+L1:
+Minor Intervention
+
+L2:
+Moderate Traffic Management
+
+L3:
+Significant Traffic Control
+
+L4:
+Major Incident Management
+
+---
+
+# Step 6: Operational Recommendations
+
+For each response level:
+
+## Officer Deployment
+
+L1:
+2–5 Officers
+
+L2:
+5–15 Officers
+
+L3:
+15–40 Officers
+
+L4:
+40–80 Officers
+
+Officer count scaled using corridor importance within each response band.
+
+This follows FHWA guidance that officer requirements scale with the number of affected control points/intersections.
+
+---
+
+## Barricading Strategy
+
+L1:
+Warning signs only
+
+L2:
+Temporary barricades
+
+L3:
+Multiple barricades with traffic control
+
+L4:
+Full road barricading and diversion setup
+
+---
+
+## Diversion Strategy
+
+Based on corridor hierarchy.
+
+Examples:
+
+Level 0:
+Local street diversion
+
+Level 2:
+Internal city roads
+
+Level 3:
+Parallel arterial corridors
+
+L1 events:
+No diversion required
+
+---
+
+# Validation & Sanity Checks
+
+## Vehicle Breakdown Analysis
+
+Concern:
+
+Why are some vehicle breakdowns classified as L3?
+
+Corrected rerun result:
+
+Vehicle Breakdown -> L3 Count:
+46
+
+Complexity Distribution:
+
+Complexity 4:
+46
+
+Result:
+
+100% of L3 breakdowns had Complexity 4.
+
+Conclusion:
+
+Escalation is caused by operational complexity, not by accidental use of raw overconfident model probabilities.
+
+---
+
+## Construction Analysis
+
+Construction distribution after corrected calibrated-probability rerun:
+
+L2:
+33
+
+L3:
+36
+
+L4:
+30
+
+Investigation showed:
+
+* Lower-risk construction events mostly remain L2.
+* Higher-risk or higher-complexity construction events move to L3/L4.
+* Construction is still differentiated by closure risk and complexity rather than assigned to one fixed response level.
+
+This demonstrated that the matrix differentiates between construction scenarios rather than assigning all construction events to the same level.
+
+---
+
+## Event-Type Validation
+
+Observed behavior after corrected calibrated-probability rerun:
+
+Vehicle Breakdown:
+Mostly L1/L2, with only complexity-driven L3 cases
+
+Pot Holes:
+Mostly L1/L2
+
+Congestion:
+Mostly L3, with some L2/L4 depending on complexity and calibrated risk
+
+Water Logging:
+Mostly L2/L3
+
+Procession:
+100% L4
+
+Public Event:
+100% L4
+
+VIP Movement:
+100% L4
+
+Protest:
+L3/L4 only
+
+Tree Fall:
+Mostly L3/L4
+
+This matches operational expectations after replacing raw-probability thresholds with calibrated risk bands.
+
+---
+
+## Independence Check
+
+Cross-tab analysis between:
+
+Complexity
+vs
+Closure Risk
+
+showed substantial mixing across categories.
+
+Interpretation:
+
+Complexity and Closure Risk measure different dimensions.
+
+This validates the two-axis design.
+
+---
+
+# Minor Improvements Implemented
+
+1. Event Cause Cleaning
+
+   * Debris/debris merged
+   * Fog / Low Visibility normalized
+   * test_demo removed
+
+2. Corridor Mapping Fixes
+
+   * Bannerghata spelling corrected
+   * CBD 1/CBD 2 added
+   * IRR(Thanisandra road) added
+
+3. Missing Corridor Handling
+
+   * Missing values defaulted to Level 0
+
+4. Probability Calibration
+
+   * Platt Scaling added
+
+5. Complexity Rounding
+
+   * Replaced banker's rounding with round-half-up
+
+6. Zone/Junction Features
+
+   * Retained as optional spatial features
+
+---
+
+# Final Architecture
+
+CatBoost Closure Model
+-> Probability Calibration
+-> Closure Risk Band
+-> Operational Complexity Engine
+-> Response Matrix
+-> Officer Allocation
+-> Barricade Strategy
+-> Diversion Recommendation
+
+---
+
+# Final Decision
+
+After extensive validation:
+
+* Probability calibration verified
+* Response matrix validated
+* Event-level sanity checks completed
+* Officer allocation validated
+* Diversion logic validated
+
+No major inconsistencies were found in the earlier run.
+
+Modification note: after the Notebook 3 export correction, Notebook 4 was re-run with calibrated `closure_probability`. The previous raw-probability thresholds were replaced with calibrated bands, so the response matrix should be interpreted using the updated risk thresholds.
+
+The resulting system is intended to provide an interpretable, operationally meaningful traffic-response recommendation engine built on top of a calibrated machine-learning closure model.
+
+---
+
+# Modification Note: Calibrated Input Contract
+
+Notebook 4 was updated to require the corrected Notebook 3 export format.
+
+The input file must contain:
+
+```text
+closure_probability_raw
+```
+
+for diagnostic comparison, and:
+
+```text
+closure_probability
+```
+
+for the Platt-calibrated probability used by the response engine.
+
+A validation guard was added so the notebook fails clearly if an older `closure_predictions.csv` is used.
+
+Notebook 3 was re-run and the calibrated probability distribution was recomputed. The risk thresholds were updated to Low <0.05, Medium 0.05-0.15, High 0.15-0.35, and Critical >0.35.
+
+---
+
+# Corrected Rerun Results After Calibrated Probability Fix
+
+Notebook 3 and Notebook 4 were re-run after fixing the probability export contract. The response engine now uses calibrated `closure_probability`, while `closure_probability_raw` is retained only for diagnostics.
+
+## Final Calibrated Closure Risk Bands
+
+| Risk Level | Calibrated Probability | Records | Actual Closure Rate |
+| ---------- | ---------------------- | ------- | ------------------- |
+| Low        | < 0.05                 | 1022    | 2.6%                |
+| Medium     | 0.05 - 0.15            | 1132    | 7.0%                |
+| High       | 0.15 - 0.35            | 292     | 31.2%               |
+| Critical   | > 0.35                 | 139     | 43.9%               |
+
+Reason for change:
+
+The corrected calibrated probabilities range from approximately 0.023 to 0.507. Therefore the older `>0.70` Critical threshold was unreachable and was replaced with calibrated bands derived from the corrected test-set distribution.
+
+## Final Response-Level Distribution
+
+| Response Level | Records |
+| -------------- | ------- |
+| L1             | 611     |
+| L2             | 1350    |
+| L3             | 349     |
+| L4             | 275     |
+
+## Final Officer Allocation Check
+
+| Response Level | Min | Max | Mean |
+| -------------- | --- | --- | ---- |
+| L1             | 2   | 4   | 3.1  |
+| L2             | 5   | 15  | 9.4  |
+| L3             | 15  | 40  | 30.2 |
+| L4             | 40  | 80  | 52.5 |
+
+Officer counts remain within the intended response-level bands.
+
+## Updated Sanity Checks
+
+Vehicle Breakdown L3 events:
+
+```text
+46
+```
+
+All 46 have complexity 4, so the escalation is caused by operational complexity rather than an accidental high closure-risk assignment.
+
+Construction response distribution after correction:
+
+```text
+L2: 33
+L3: 36
+L4: 30
+```
+
+This remains operationally reasonable because construction events spread across moderate to major response levels depending on calibrated closure risk and complexity.
+
+High-control event behavior after correction:
+
+```text
+procession   -> 100% L4
+public_event -> 100% L4
+vip_movement -> 100% L4
+protest      -> L3/L4 only
+tree_fall    -> mostly L3/L4
+```
+
+This matches the intended rule that rare/high-risk event types rely more heavily on operational complexity than on ML probability alone.
+
+## Final Interpretation
+
+The corrected pipeline is now:
+
+CatBoost raw score
+-> Platt-calibrated closure probability
+-> calibrated closure-risk band
+-> operational complexity
+-> response matrix
+-> officer, barricade, and diversion recommendations
+
+The response matrix can now be reviewed using the corrected calibrated thresholds instead of the earlier raw-probability thresholds.
